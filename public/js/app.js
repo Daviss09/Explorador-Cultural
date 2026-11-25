@@ -136,11 +136,17 @@ async function bootstrap() {
         "success",
       );
     },
-    onMunicipioClick: ({ latlng, cidade, estado, regiao }) => {
+    onMunicipioClick: ({ latlng, cidade, estado, regiao, codarea }) => {
+      if (codarea) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("municipio", codarea);
+        window.history.replaceState({}, "", url);
+      }
       const popupContent = buildCreatePinPopupElement({
         cidade,
         estado,
         regiao,
+        codarea,
         latlng,
         onPublish: async (validatedPin) => {
           const created = await pinService.publishPin(validatedPin);
@@ -331,6 +337,17 @@ async function bootstrap() {
     }
     const geographies = await loadBrazilGeographies();
     mapController.setGeographies(geographies);
+
+    const municipioCode = new URLSearchParams(window.location.search)
+  .get("municipio");
+
+if (
+  municipioCode &&
+  !mapController.focusMunicipioByCode(municipioCode)
+) {
+  showToast(toastEl, "Código de município inválido.", "error");
+}
+
   } catch (err) {
     showToast(
       toastEl,
