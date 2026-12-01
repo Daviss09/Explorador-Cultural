@@ -107,6 +107,7 @@ async function bootstrap() {
     appConfig.currentUserId > 0
       ? appConfig.currentUserId
       : null;
+  const isAdmin = Boolean(appConfig.isAdmin);
   const pinService = new PinApiService(appConfig);
   let currentPins = [];
 
@@ -126,6 +127,7 @@ async function bootstrap() {
     container: mapContainer,
     cartoApiKey: appConfig.cartoApiKey || '',
     currentUserId,
+    isAdmin,
     onZoomChanged: updateZoomIndicators,
     onDeletePin: async (pin) => {
       await pinService.deletePin(pin.id);
@@ -135,6 +137,21 @@ async function bootstrap() {
         `Pin "${pin.titulo}" excluído com sucesso.`,
         "success",
       );
+    },
+    onEditPin: async (pin, updatedFields) => {
+      const updated = await pinService.updatePin(pin.id, updatedFields);
+      showToast(
+        toastEl,
+        `Pin "${updated.titulo}" atualizado com sucesso.`,
+        "success",
+      );
+    },
+    onFeedbackPin: async (pin, tipo) => {
+      if (currentUserId === null) {
+        showToast(toastEl, "Faça login para avaliar pins culturais.", "info");
+        return;
+      }
+      await pinService.sendFeedback(pin.id, tipo);
     },
     onMunicipioClick: ({ latlng, cidade, estado, regiao }) => {
       if (currentUserId === null) {
@@ -349,6 +366,9 @@ async function bootstrap() {
   }
 
   // 2) Carga inicial + sincronização contínua com o banco MySQL via PHP/PDO
+  let initialPinHandled = false;
+  const requestedPinId = new URLSearchParams(window.location.search).get("pinId");
+
   await pinService.startRealtimeSync(
     (pins) => {
       currentPins = pins;
@@ -358,6 +378,13 @@ async function bootstrap() {
       const visibleCount = mapController.setPins(pins);
       if (pinCounterEl) {
         pinCounterEl.textContent = String(visibleCount);
+      }
+      if (!initialPinHandled && requestedPinId) {
+        initialPinHandled = true;
+        const targetPin = pins.find((p) => String(p.id) === String(requestedPinId));
+        if (targetPin) {
+          mapController.flyToPin(targetPin);
+        }
       }
       if (
         searchResultsMenu &&

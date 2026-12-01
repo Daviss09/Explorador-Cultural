@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Models\Pin;
+use App\Models\PinFeedback;
+use App\Models\User;
 use PDOException;
 
 class PinController
@@ -20,6 +22,10 @@ class PinController
             $this->store();
             return;
         }
+        if ($method === 'PUT' || $method === 'PATCH') {
+            $this->update($id);
+            return;
+        }
         if ($method === 'DELETE') {
             $this->destroy($id);
             return;
@@ -30,16 +36,21 @@ class PinController
 
     public function index(): void
     {
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            session_write_close();
+        $currentUserId = null;
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
         }
+        if (isset($_SESSION['user']['id'])) {
+            $currentUserId = (int) $_SESSION['user']['id'];
+        }
+        session_write_close();
 
         $afterId = isset($_GET['afterId']) && is_numeric($_GET['afterId'])
             ? max(0, (int) $_GET['afterId'])
             : 0;
 
         try {
-            $pins = Pin::listAll($afterId);
+            $pins = Pin::listAll($afterId, $currentUserId);
             $this->sendJson([
                 'ok' => true,
                 'pins' => $pins,
@@ -132,6 +143,189 @@ class PinController
         }
     }
 
+    public function update(?int $routeId = null): void
+    {
+        $auth = $this->authenticateCsrfRequest();
+        if ($auth === null) {
+            return;
+        }
+        $usuarioId = $auth['usuarioId'];
+        $isAdmin = $auth['isAdmin'];
+
+        if ($usuarioId === null || $usuarioId <= 0) {
+            $this->sendJson([
+                'ok' => false,
+                'error' => 'Você precisa estar logado para editar um pin.',
+            ], 401);
+            return;
+        }
+
+        $contentType = strtolower((string) ($_SERVER['CONTENT_TYPE'] ?? ''));
+        $isJsonRequest = str_contains($contentType, 'application/json');
+
+        $payload = [];
+        if ($isJsonRequest) {
+            $rawBody = file_get_contents('php://input');
+            $decoded = json_decode($rawBody ?: '', true);
+            if (!is_array($decoded)) {
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => 'Corpo da requisição JSON inválido.',
+                ], 400);
+                return;
+            }
+            $payload = $decoded;
+        } else {
+            $payload = $_POST;
+        }
+
+        $pinId = $routeId !== null && $routeId > 0
+            ? $routeId
+            : (isset($_GET['id']) && is_numeric($_GET['id'])
+                ? max(0, (int) $_GET['id'])
+                : (isset($payload['id']) && is_numeric($payload['id']) ? max(0, (int) $payload['id']) : 0));
+
+        if ($pinId <= 0) {
+            $this->sendJson([
+                'ok' => false,
+                'error' => 'Identificador do pin inválido.',
+            ], 400);
+            return;
+        }
+
+        $validation = Pin::validateEditableFields($payload);
+        if (!$validation['valid']) {
+            $this->sendJson([
+                'ok' => false,
+                'error' => $validation['errors'][0] ?? 'Dados inválidos.',
+                'errors' => $validation['errors'],
+            ], 422);
+            return;
+        }
+
+        $newImagePath = null;
+        if (!$isJsonRequest && isset($_FILES['foto']) && is_array($_FILES['foto'])) {
+            $uploadResult = $this->processUploadedPhoto($_FILES['foto']);
+            if (!$uploadResult['ok']) {
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => $uploadResult['error'],
+                ], $uploadResult['status']);
+                return;
+            }
+            $newImagePath = $uploadResult['path'];
+        }
+
+        $removeImageRaw = $payload['remover_foto'] ?? false;
+        $removeImage = $removeImageRaw === true || $removeImageRaw === '1' || $removeImageRaw === 'true';
+
+        try {
+            $result = Pin::updateContent(
+                $pinId,
+                $usuarioId,
+                $isAdmin,
+                $validation['data'],
+                $newImagePath,
+                $removeImage
+            );
+
+            if ($result['status'] === 'not_found') {
+                if ($newImagePath !== null) {
+                    Pin::deleteLocalImage($newImagePath);
+                }
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => 'Pin não encontrado.',
+                ], 404);
+                return;
+            }
+
+            if ($result['status'] === 'forbidden') {
+                if ($newImagePath !== null) {
+                    Pin::deleteLocalImage($newImagePath);
+                }
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => 'Você não tem permissão para editar este pin.',
+                ], 403);
+                return;
+            }
+
+            $this->sendJson([
+                'ok' => true,
+                'pin' => $result['pin'],
+            ]);
+        } catch (PDOException) {
+            if ($newImagePath !== null) {
+                Pin::deleteLocalImage($newImagePath);
+            }
+            $this->sendJson([
+                'ok' => false,
+                'error' => 'Erro ao atualizar o pin no banco de dados MySQL.',
+            ], 500);
+        }
+    }
+
+    public function feedback(?int $routeId = null): void
+    {
+        if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
+            $this->sendJson(['ok' => false, 'error' => 'Método HTTP não permitido.'], 405);
+            return;
+        }
+
+        $auth = $this->authenticateCsrfRequest();
+        if ($auth === null) {
+            return;
+        }
+        $usuarioId = $auth['usuarioId'];
+
+        if ($usuarioId === null || $usuarioId <= 0) {
+            $this->sendJson([
+                'ok' => false,
+                'error' => 'Você precisa estar logado para avaliar um pin.',
+            ], 401);
+            return;
+        }
+
+        $rawBody = file_get_contents('php://input');
+        $payload = json_decode($rawBody ?: '', true);
+        if (!is_array($payload)) {
+            $payload = $_POST;
+        }
+
+        $pinId = $routeId !== null && $routeId > 0
+            ? $routeId
+            : (isset($payload['pinId']) && is_numeric($payload['pinId'])
+                ? max(0, (int) $payload['pinId'])
+                : (isset($_GET['id']) && is_numeric($_GET['id']) ? max(0, (int) $_GET['id']) : 0));
+
+        $tipo = strtolower(trim((string) ($payload['tipo'] ?? '')));
+
+        try {
+            $result = PinFeedback::toggle($pinId, $usuarioId, $tipo);
+            if (!$result['ok']) {
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => $result['error'] ?? 'Erro ao registrar avaliação.',
+                ], $result['status'] ?? 400);
+                return;
+            }
+
+            $this->sendJson([
+                'ok' => true,
+                'pinId' => $pinId,
+                'likesCount' => $result['likesCount'],
+                'dislikesCount' => $result['dislikesCount'],
+                'userFeedback' => $result['userFeedback'],
+            ]);
+        } catch (PDOException) {
+            $this->sendJson([
+                'ok' => false,
+                'error' => 'Erro ao registrar avaliação no banco de dados.',
+            ], 500);
+        }
+    }
+
     public function destroy(?int $routeId = null): void
     {
         $auth = $this->authenticateCsrfRequest();
@@ -139,6 +333,7 @@ class PinController
             return;
         }
         $usuarioId = $auth['usuarioId'];
+        $isAdmin = $auth['isAdmin'];
 
         if ($usuarioId === null || $usuarioId <= 0) {
             $this->sendJson([
@@ -158,7 +353,7 @@ class PinController
         }
 
         try {
-            $result = Pin::deleteOwnedByUser($pinId, $usuarioId);
+            $result = Pin::deletePin($pinId, $usuarioId, $isAdmin);
             if ($result === 'not_found') {
                 $this->sendJson([
                     'ok' => false,
@@ -187,9 +382,9 @@ class PinController
     }
 
     /**
-     * Lê o usuário da sessão e valida o token CSRF do cabeçalho HTTP.
+     * Lê o usuário da sessão, valida o token CSRF do cabeçalho HTTP e verifica status ativo.
      *
-     * @return array{usuarioId: int|null}|null
+     * @return array{usuarioId: int|null, isAdmin: bool}|null
      */
     private function authenticateCsrfRequest(): ?array
     {
@@ -201,9 +396,8 @@ class PinController
         $submittedCsrf = (string) ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
         $usuarioId = isset($_SESSION['user']['id']) ? (int) $_SESSION['user']['id'] : null;
 
-        session_write_close();
-
         if ($expectedCsrf === '' || $submittedCsrf === '' || !hash_equals($expectedCsrf, $submittedCsrf)) {
+            session_write_close();
             $this->sendJson([
                 'ok' => false,
                 'error' => 'Sessão expirada (token CSRF inválido). Atualize a página e tente novamente.',
@@ -211,7 +405,34 @@ class PinController
             return null;
         }
 
-        return ['usuarioId' => $usuarioId];
+        $isAdmin = false;
+        if ($usuarioId !== null && $usuarioId > 0) {
+            try {
+                $status = User::getStatus($usuarioId);
+                if ($status === User::STATUS_BANIDO || $status === User::STATUS_BLOQUEADO || $status === null) {
+                    unset($_SESSION['user']);
+                    session_write_close();
+                    $msg = $status === User::STATUS_BANIDO
+                        ? 'Sua conta foi banida por um administrador.'
+                        : 'Sua conta está bloqueada e não pode realizar esta ação.';
+                    $this->sendJson(['ok' => false, 'error' => $msg], 403);
+                    return null;
+                }
+                $isAdmin = User::isAdmin($usuarioId);
+                $_SESSION['user']['is_admin'] = $isAdmin;
+            } catch (PDOException) {
+                session_write_close();
+                $this->sendJson([
+                    'ok' => false,
+                    'error' => 'Erro ao verificar permissões no banco de dados.',
+                ], 503);
+                return null;
+            }
+        }
+
+        session_write_close();
+
+        return ['usuarioId' => $usuarioId, 'isAdmin' => $isAdmin];
     }
 
     private function resolvePinId(?int $routeId): int
