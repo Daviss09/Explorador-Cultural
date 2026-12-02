@@ -25,6 +25,7 @@ export const BASEMAP_CONFIG = Object.freeze({
       '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a> | Malhas: IBGE',
     subdomains: "abcd",
     maxZoom: 20,
+    noWrap: true,
   },
 });
 

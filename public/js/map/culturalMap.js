@@ -78,6 +78,11 @@ export class CulturalMapController {
       preferCanvas: true,
       zoomControl: false,
       worldCopyJump: false,
+      maxBounds: [
+        [-90, -180],
+        [90, 180],
+      ],
+      maxBoundsViscosity: 1.0,
     });
 
     L.control.zoom({ position: "topright" }).addTo(this.map);

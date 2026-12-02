@@ -163,10 +163,14 @@ class Pin
         User::ensureSchema();
         $pdo = Database::connect();
 
+        $likesExpr = "COALESCE(SUM(CASE WHEN f.tipo = 'like' THEN 1 ELSE 0 END), 0)";
+        $dislikesExpr = "COALESCE(SUM(CASE WHEN f.tipo = 'dislike' THEN 1 ELSE 0 END), 0)";
+        $scoreExpr = "({$likesExpr} - {$dislikesExpr})";
+
         $orderBy = match ($sort) {
             'recent' => 'p.criadoEm DESC, p.id DESC',
-            'best' => 'likes_count DESC, (CAST(likes_count AS SIGNED) - CAST(dislikes_count AS SIGNED)) DESC, p.criadoEm DESC',
-            default => 'dislikes_count DESC, (CAST(likes_count AS SIGNED) - CAST(dislikes_count AS SIGNED)) ASC, p.criadoEm DESC',
+            'best' => "likes_count DESC, {$scoreExpr} DESC, p.criadoEm DESC",
+            default => "dislikes_count DESC, {$scoreExpr} ASC, p.criadoEm DESC",
         };
 
         $sql = "SELECT

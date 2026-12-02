@@ -1,79 +1,8 @@
 <?php
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
-// Garante o carregamento dos helpers se a view for acessada diretamente
-if (!function_exists('url')) {
-    require_once __DIR__ . '/../helpers.php';
-}
-
-// Garante o carregamento dos modelos se a view for acessada diretamente
-if (!class_exists('App\Models\Database')) {
-    $dbFile = __DIR__ . '/../Models/Database.php';
-    if (!file_exists($dbFile)) {
-        $dbFile = __DIR__ . '/../../Models/Database.php';
-    }
-    if (file_exists($dbFile)) {
-        require_once $dbFile;
-    }
-}
-if (!class_exists('App\Models\User')) {
-    $userFile = __DIR__ . '/../Models/User.php';
-    if (!file_exists($userFile)) {
-        $userFile = __DIR__ . '/../../Models/User.php';
-    }
-    if (file_exists($userFile)) {
-        require_once $userFile;
-    }
-}
-
-use App\Models\Database;
-use App\Models\User;
-
-$error = '';
-$success = '';
-$nome = '';
-$endereco = '';
-
-// Teste rápido de conexão para exibir alerta amigável se o banco estiver indisponível
-$dbConectado = false;
-try {
-    Database::connect();
-    $dbConectado = true;
-} catch (\Exception $e) {
-    $error = 'Não foi possível conectar ao banco de dados: ' . $e->getMessage();
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $dbConectado) {
-    $nome = trim($_POST['username'] ?? '');
-    $endereco = trim($_POST['endereco'] ?? '');
-    $senha = $_POST['password'] ?? '';
-    $confirm = $_POST['confirm_password'] ?? '';
-
-    if ($nome === '' || $senha === '') {
-        $error = 'Nome de usuário e senha são obrigatórios.';
-    } elseif (strlen($nome) < 3) {
-        $error = 'O nome de usuário deve ter pelo menos 3 caracteres.';
-    } elseif (strlen($senha) < 6) {
-        $error = 'A senha deve ter pelo menos 6 caracteres.';
-    } elseif ($senha !== $confirm) {
-        $error = 'As senhas não coincidem.';
-    } else {
-        try {
-            if (User::nomeExists($nome)) {
-                $error = 'Este nome de usuário já está cadastrado.';
-            } else {
-                User::create($nome, $senha, $endereco !== '' ? $endereco : null);
-                $success = 'Cadastro realizado com sucesso! Usuário salvo no banco de dados.';
-                $nome = '';
-                $endereco = '';
-            }
-        } catch (\PDOException $e) {
-            $error = 'Erro ao salvar usuário no banco de dados: ' . $e->getMessage();
-        }
-    }
-}
+$error = $error ?? '';
+$success = $success ?? '';
+$nome = $nome ?? '';
+$endereco = $endereco ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -151,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $dbConectado) {
                     <?php endif; ?>
 
                     <form method="POST">
+                        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Nome de Usuário</label>
                             <div class="input-group">
