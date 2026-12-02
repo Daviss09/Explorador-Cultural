@@ -418,23 +418,23 @@ export class CulturalMapController {
   }
 
   focusMunicipioByCode(codarea) {
-  const municipio = this.spatialIndex.find(
-    (item) =>
-      String(item.feature.properties?.codarea) === String(codarea),
-  );
+    const municipio = this.spatialIndex.find(
+      (item) =>
+        String(item.feature.properties?.codarea) === String(codarea),
+    );
 
-  if (!municipio) {
-    return false;
+    if (!municipio) {
+      return false;
+    }
+
+    this.map.setView(
+      [municipio.centerLat, municipio.centerLng],
+      Math.max(this.map.getZoom(), 8),
+      { animate: true },
+    );
+
+    return true;
   }
-
-  this.map.setView(
-    [municipio.centerLat, municipio.centerLng],
-    Math.max(this.map.getZoom(), 8),
-    { animate: true },
-  );
-
-  return true;
-}
 
   flyToMunicipio(indexedMunicipio) {
     if (!indexedMunicipio) {
