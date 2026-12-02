@@ -339,14 +339,14 @@ async function bootstrap() {
     mapController.setGeographies(geographies);
 
     const municipioCode = new URLSearchParams(window.location.search)
-  .get("municipio");
+      .get("municipio");
 
-if (
-  municipioCode &&
-  !mapController.focusMunicipioByCode(municipioCode)
-) {
-  showToast(toastEl, "Código de município inválido.", "error");
-}
+    if (
+      municipioCode &&
+      !mapController.focusMunicipioByCode(municipioCode)
+    ) {
+      showToast(toastEl, "Código de município inválido.", "error");
+    }
 
   } catch (err) {
     showToast(
