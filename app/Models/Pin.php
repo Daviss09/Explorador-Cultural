@@ -416,37 +416,62 @@ class Pin
         self::ensureTable();
         $pdo = Database::connect();
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
-             VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
-        );
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
+                 VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
+            );
 
-        $stmt->execute([
-            ':titulo' => $validatedData['titulo'],
-            ':descricao' => $validatedData['descricao'],
-            ':categoria' => $validatedData['categoria'],
-            ':cidade' => $validatedData['cidade'],
-            ':estado' => $validatedData['estado'],
-            ':latitude' => $validatedData['latitude'],
-            ':longitude' => $validatedData['longitude'],
-            ':imagem_url' => $imagemUrl,
-            ':usuario_id' => $usuarioId,
-        ]);
+            $stmt->execute([
+                ':titulo' => $validatedData['titulo'],
+                ':descricao' => $validatedData['descricao'],
+                ':categoria' => $validatedData['categoria'],
+                ':cidade' => $validatedData['cidade'],
+                ':estado' => $validatedData['estado'],
+                ':latitude' => $validatedData['latitude'],
+                ':longitude' => $validatedData['longitude'],
+                ':imagem_url' => $imagemUrl,
+                ':usuario_id' => $usuarioId,
+            ]);
 
-        $newId = (int) $pdo->lastInsertId();
-        $select = $pdo->prepare(
-            'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id, criadoEm
-             FROM pins_culturais
-             WHERE id = ?'
-        );
-        $select->execute([$newId]);
-        $row = $select->fetch(PDO::FETCH_ASSOC);
+            $newId = (int) $pdo->lastInsertId();
+            if (($validatedData['saibaMaisUrl'] ?? '') !== '') {
+                $mediaStmt = $pdo->prepare(
+                    'INSERT INTO midia (tipo, url, descricao, idPin)
+                     VALUES (\'saiba-mais\', :url, \'Saiba Mais\', :pinId)'
+                );
+                $mediaStmt->execute([
+                    ':url' => $validatedData['saibaMaisUrl'],
+                    ':pinId' => $newId,
+                ]);
+            }
+
+            $select = $pdo->prepare(
+                'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude,
+                        imagem_url, usuario_id, criadoEm,
+                        (SELECT m.url FROM midia m
+                         WHERE m.idPin = pins_culturais.id AND m.tipo = \'saiba-mais\'
+                         ORDER BY m.idMidia DESC LIMIT 1) AS saiba_mais_url
+                 FROM pins_culturais
+                 WHERE id = ?'
+            );
+            $select->execute([$newId]);
+            $row = $select->fetch(PDO::FETCH_ASSOC);
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
 
         if (!$row) {
             return [
                 'id' => $newId,
                 ...$validatedData,
                 'imagemUrl' => $imagemUrl !== null ? url($imagemUrl) : null,
+                'saibaMaisUrl' => $validatedData['saibaMaisUrl'] ?? null,
                 'usuarioId' => $usuarioId,
                 'criadoEm' => date('c'),
                 'likesCount' => 0,
@@ -455,13 +480,7 @@ class Pin
             ];
         }
 
-            return self::formatRow($row);
-        } catch (\Throwable $error) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            throw $error;
-        }
+        return self::formatRow($row);
     }
 
     /**
