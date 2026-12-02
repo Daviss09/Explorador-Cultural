@@ -52,13 +52,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $dbConectado) {
         $error = 'Por favor, preencha o usuário e a senha.';
     } else {
         try {
-            $user = User::authenticate($nome, $senha);
-            if ($user) {
-                $_SESSION['user'] = $user;
+            $loginResult = User::attemptLogin($nome, $senha);
+            if ($loginResult['ok'] && $loginResult['user']) {
+                $_SESSION['user'] = $loginResult['user'];
                 header('Location: ' . url());
                 exit;
             } else {
-                $error = 'Usuário ou senha incorretos.';
+                $error = $loginResult['error'] ?? 'Usuário ou senha incorretos.';
             }
         } catch (\PDOException $e) {
             $error = 'Erro ao consultar banco de dados: ' . $e->getMessage();

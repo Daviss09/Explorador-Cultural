@@ -40,14 +40,20 @@ export class CulturalMapController {
     onMunicipioClick,
     onZoomChanged,
     onDeletePin = null,
+    onEditPin = null,
+    onFeedbackPin = null,
     currentUserId = null,
+    isAdmin = false,
     cartoApiKey,
   }) {
     this.container = container;
     this.onMunicipioClick = onMunicipioClick;
     this.onZoomChanged = onZoomChanged;
     this.onDeletePin = onDeletePin;
+    this.onEditPin = onEditPin;
+    this.onFeedbackPin = onFeedbackPin;
     this.currentUserId = currentUserId;
+    this.isAdmin = Boolean(isAdmin);
 
     this.regioesLayer = null;
     this.estadosLayer = null;
@@ -348,7 +354,11 @@ export class CulturalMapController {
     for (const pin of filtered) {
       const existing = this.markersById.get(pin.id);
       if (existing) {
+        const prevCategory = existing.pinData?.categoria;
         existing.pinData = pin;
+        if (prevCategory !== pin.categoria) {
+          existing.setIcon(createCulturalMarkerIcon(pin.categoria));
+        }
         if (existing.isPopupOpen()) {
           existing.setPopupContent(this._buildPinPopup(pin));
         }
@@ -376,7 +386,10 @@ export class CulturalMapController {
   _buildPinPopup(pin) {
     return buildPinDetailPopupElement(pin, {
       currentUserId: this.currentUserId,
+      isAdmin: this.isAdmin,
       onDeletePin: this.onDeletePin,
+      onEditPin: this.onEditPin,
+      onFeedbackPin: this.onFeedbackPin,
     });
   }
 

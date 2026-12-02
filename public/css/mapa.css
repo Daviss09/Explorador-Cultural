@@ -692,6 +692,57 @@
     color: #64748b;
 }
 
+.cultural-popup__feedback {
+    margin-top: 10px;
+    display: flex;
+    gap: 8px;
+}
+
+.cultural-popup__feedback-btn {
+    flex: 1 1 0;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: #334155;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cultural-popup__feedback-btn--like:hover:not(:disabled) {
+    background: #ecfdf5;
+    border-color: #6ee7b7;
+    color: #047857;
+}
+
+.cultural-popup__feedback-btn--like.is-active {
+    background: #10b981;
+    border-color: #059669;
+    color: #ffffff;
+}
+
+.cultural-popup__feedback-btn--dislike:hover:not(:disabled) {
+    background: #fef2f2;
+    border-color: #fca5a5;
+    color: #b91c1c;
+}
+
+.cultural-popup__feedback-btn--dislike.is-active {
+    background: #ef4444;
+    border-color: #dc2626;
+    color: #ffffff;
+}
+
+.cultural-popup__feedback-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
 .cultural-popup__actions {
     margin-top: 10px;
     padding-top: 10px;
@@ -701,8 +752,71 @@
     gap: 8px;
 }
 
+.cultural-popup__action-row {
+    display: flex;
+    gap: 8px;
+}
+
+.cultural-popup__edit-btn {
+    flex: 1 1 0;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 8px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.cultural-popup__edit-btn:hover {
+    background: #dbeafe;
+    border-color: #93c5fd;
+}
+
+.cultural-popup__edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cultural-popup__remove-photo-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #b91c1c;
+    cursor: pointer;
+}
+
+.cultural-popup__save-btn {
+    flex: 1 1 0;
+    border: 0;
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: #2563eb;
+    color: #ffffff;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.cultural-popup__save-btn:hover:not(:disabled) {
+    background: #1d4ed8;
+}
+
+.cultural-popup__save-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+}
+
 .cultural-popup__delete-btn {
-    width: 100%;
+    flex: 1 1 0;
     border: 1px solid #fecaca;
     background: #fef2f2;
     color: #b91c1c;

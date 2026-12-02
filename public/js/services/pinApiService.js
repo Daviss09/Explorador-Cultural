@@ -11,8 +11,10 @@ const SYNC_INTERVAL_MS = 4000;
  * enquanto a aba está visível para exibir novos pins publicados por outros visitantes.
  */
 export class PinApiService {
-    constructor({ pinsEndpoint, csrfToken }) {
+    constructor({ pinsEndpoint, pinUpdateEndpoint, pinFeedbackEndpoint, csrfToken }) {
         this.pinsEndpoint = pinsEndpoint || '/pins';
+        this.pinUpdateEndpoint = pinUpdateEndpoint || '/pin/update';
+        this.pinFeedbackEndpoint = pinFeedbackEndpoint || '/pin/feedback';
         this.csrfToken = csrfToken || '';
         this.pinsById = new Map();
         this.maxId = 0;
@@ -62,6 +64,9 @@ export class PinApiService {
                 imagemUrl: raw?.imagemUrl ? String(raw.imagemUrl) : null,
                 usuarioId,
                 criadoEm: raw?.criadoEm ?? null,
+                likesCount: Number.isFinite(Number(raw?.likesCount)) ? Number(raw.likesCount) : 0,
+                dislikesCount: Number.isFinite(Number(raw?.dislikesCount)) ? Number(raw.dislikesCount) : 0,
+                userFeedback: raw?.userFeedback === 'like' || raw?.userFeedback === 'dislike' ? raw.userFeedback : null,
             });
         }
         return changed;
@@ -260,6 +265,95 @@ export class PinApiService {
         this.pinsById.delete(numericId);
         if (typeof this.onUpdateCallback === 'function') {
             this.onUpdateCallback(this._getOrderedPins());
+        }
+
+        return payload;
+    }
+
+    /**
+     * Atualiza título, descrição e categoria de um pin (admin ou autor).
+     */
+    async updatePin(pinId, { titulo, categoria, descricao, remover_foto = false }) {
+        const numericId = Number(pinId);
+        if (!Number.isInteger(numericId) || numericId <= 0) {
+            throw new Error('Identificador do pin inválido.');
+        }
+
+        const separator = this.pinUpdateEndpoint.includes('?') ? '&' : '?';
+        const url = `${this.pinUpdateEndpoint}${separator}id=${encodeURIComponent(String(numericId))}`;
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-Token': this._getCsrfToken(),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+                id: numericId,
+                titulo,
+                categoria,
+                descricao,
+                remover_foto: Boolean(remover_foto),
+            }),
+        });
+
+        const payload = await this._parseJsonResponse(
+            response,
+            'Erro ao atualizar pin no banco de dados'
+        );
+        if (!payload?.pin) {
+            throw new Error('Erro ao atualizar pin no banco de dados.');
+        }
+
+        this._mergePins([payload.pin]);
+        if (typeof this.onUpdateCallback === 'function') {
+            this.onUpdateCallback(this._getOrderedPins());
+        }
+
+        return payload.pin;
+    }
+
+    /**
+     * Registra ou alterna like/dislike em um pin cultural.
+     */
+    async sendFeedback(pinId, tipo) {
+        const numericId = Number(pinId);
+        if (!Number.isInteger(numericId) || numericId <= 0) {
+            throw new Error('Identificador do pin inválido.');
+        }
+        if (tipo !== 'like' && tipo !== 'dislike') {
+            throw new Error('Tipo de avaliação inválido.');
+        }
+
+        const response = await fetch(this.pinFeedbackEndpoint, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-Token': this._getCsrfToken(),
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ pinId: numericId, tipo }),
+        });
+
+        const payload = await this._parseJsonResponse(
+            response,
+            'Erro ao registrar avaliação do pin'
+        );
+
+        const existing = this.pinsById.get(numericId);
+        if (existing) {
+            this.pinsById.set(numericId, {
+                ...existing,
+                likesCount: Number(payload.likesCount ?? existing.likesCount ?? 0),
+                dislikesCount: Number(payload.dislikesCount ?? existing.dislikesCount ?? 0),
+                userFeedback: payload.userFeedback ?? null,
+            });
+            if (typeof this.onUpdateCallback === 'function') {
+                this.onUpdateCallback(this._getOrderedPins());
+            }
         }
 
         return payload;

@@ -336,7 +336,10 @@ export function buildCreatePinPopupElement({
 /**
  * Constrói o card de visualização de um Pin Cultural salvo usando estritamente `textContent`.
  */
-export function buildPinDetailPopupElement(pin, { currentUserId = null, onDeletePin = null } = {}) {
+export function buildPinDetailPopupElement(
+    pin,
+    { currentUserId = null, isAdmin = false, onDeletePin = null, onEditPin = null, onFeedbackPin = null } = {}
+) {
     const container = createSafeElement('article', { className: 'cultural-popup cultural-popup--view' });
 
     const catMeta = CATEGORY_BY_VALUE[pin.categoria] ?? null;
@@ -407,99 +410,296 @@ export function buildPinDetailPopupElement(pin, { currentUserId = null, onDelete
     );
     container.appendChild(footer);
 
+    // Barra de feedback (Like / Dislike)
+    const feedbackBar = createSafeElement('div', { className: 'cultural-popup__feedback' });
+
+    const likeBtn = createSafeElement('button', {
+        className: `cultural-popup__feedback-btn cultural-popup__feedback-btn--like${
+            pin.userFeedback === 'like' ? ' is-active' : ''
+        }`,
+        attrs: { type: 'button', title: 'Curtir este pin' },
+    });
+    likeBtn.appendChild(createSafeElement('i', { className: 'fas fa-thumbs-up me-1' }));
+    const likeCountSpan = createSafeElement('span', { text: String(pin.likesCount ?? 0) });
+    likeBtn.appendChild(likeCountSpan);
+
+    const dislikeBtn = createSafeElement('button', {
+        className: `cultural-popup__feedback-btn cultural-popup__feedback-btn--dislike${
+            pin.userFeedback === 'dislike' ? ' is-active' : ''
+        }`,
+        attrs: { type: 'button', title: 'Não curtir este pin' },
+    });
+    dislikeBtn.appendChild(createSafeElement('i', { className: 'fas fa-thumbs-down me-1' }));
+    const dislikeCountSpan = createSafeElement('span', { text: String(pin.dislikesCount ?? 0) });
+    dislikeBtn.appendChild(dislikeCountSpan);
+
+    feedbackBar.appendChild(likeBtn);
+    feedbackBar.appendChild(dislikeBtn);
+    container.appendChild(feedbackBar);
+
+    const feedbackErrorBox = createSafeElement('div', {
+        className: 'cultural-popup__alert cultural-popup__alert--error d-none',
+        attrs: { role: 'alert' },
+    });
+    container.appendChild(feedbackErrorBox);
+
+    const handleFeedback = async (tipo) => {
+        if (typeof onFeedbackPin !== 'function') return;
+        feedbackErrorBox.classList.add('d-none');
+        feedbackErrorBox.textContent = '';
+        likeBtn.disabled = true;
+        dislikeBtn.disabled = true;
+        try {
+            await onFeedbackPin(pin, tipo);
+        } catch (err) {
+            feedbackErrorBox.textContent = err?.message || 'Não foi possível registrar sua avaliação.';
+            feedbackErrorBox.classList.remove('d-none');
+        } finally {
+            likeBtn.disabled = false;
+            dislikeBtn.disabled = false;
+        }
+    };
+
+    likeBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handleFeedback('like');
+    });
+    dislikeBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        handleFeedback('dislike');
+    });
+
     const isOwner =
         Number.isInteger(currentUserId) &&
         currentUserId > 0 &&
         Number.isInteger(pin.usuarioId) &&
-        pin.usuarioId === currentUserId &&
-        typeof onDeletePin === 'function';
+        pin.usuarioId === currentUserId;
+    const canManage = isOwner || Boolean(isAdmin);
 
-    if (isOwner) {
+    if (canManage && (typeof onDeletePin === 'function' || typeof onEditPin === 'function')) {
         const actions = createSafeElement('div', { className: 'cultural-popup__actions' });
+        const actionRow = createSafeElement('div', { className: 'cultural-popup__action-row' });
 
-        const deleteBtn = createSafeElement('button', {
-            className: 'cultural-popup__delete-btn',
-            attrs: { type: 'button' },
-        });
-        deleteBtn.appendChild(createSafeElement('i', { className: 'fas fa-trash-alt me-1' }));
-        deleteBtn.appendChild(document.createTextNode('Excluir pin'));
+        let editBtn = null;
+        let editForm = null;
+        if (typeof onEditPin === 'function') {
+            editBtn = createSafeElement('button', {
+                className: 'cultural-popup__edit-btn',
+                attrs: { type: 'button' },
+            });
+            editBtn.appendChild(createSafeElement('i', { className: 'fas fa-pen me-1' }));
+            editBtn.appendChild(document.createTextNode('Editar'));
+            actionRow.appendChild(editBtn);
+        }
 
-        const confirmBox = createSafeElement('div', {
-            className: 'cultural-popup__confirm-box d-none',
-        });
-        const confirmLabel = createSafeElement('span', {
-            className: 'cultural-popup__confirm-label',
-            text: 'Excluir este pin?',
-        });
-        const confirmBtns = createSafeElement('div', {
-            className: 'cultural-popup__confirm-buttons',
-        });
+        let deleteBtn = null;
+        let confirmBox = null;
+        if (typeof onDeletePin === 'function') {
+            deleteBtn = createSafeElement('button', {
+                className: 'cultural-popup__delete-btn',
+                attrs: { type: 'button' },
+            });
+            deleteBtn.appendChild(createSafeElement('i', { className: 'fas fa-trash-alt me-1' }));
+            deleteBtn.appendChild(document.createTextNode('Excluir'));
+            actionRow.appendChild(deleteBtn);
 
-        const confirmBtn = createSafeElement('button', {
-            className: 'cultural-popup__confirm-btn',
-            attrs: { type: 'button' },
-        });
-        const confirmIcon = createSafeElement('i', { className: 'fas fa-check me-1' });
-        const confirmText = createSafeElement('span', { text: 'Confirmar' });
-        confirmBtn.appendChild(confirmIcon);
-        confirmBtn.appendChild(confirmText);
+            confirmBox = createSafeElement('div', {
+                className: 'cultural-popup__confirm-box d-none',
+            });
+            const confirmLabel = createSafeElement('span', {
+                className: 'cultural-popup__confirm-label',
+                text: 'Excluir este pin?',
+            });
+            const confirmBtns = createSafeElement('div', {
+                className: 'cultural-popup__confirm-buttons',
+            });
 
-        const cancelBtn = createSafeElement('button', {
-            className: 'cultural-popup__cancel-btn',
-            text: 'Cancelar',
-            attrs: { type: 'button' },
-        });
+            const confirmBtn = createSafeElement('button', {
+                className: 'cultural-popup__confirm-btn',
+                attrs: { type: 'button' },
+            });
+            const confirmIcon = createSafeElement('i', { className: 'fas fa-check me-1' });
+            const confirmText = createSafeElement('span', { text: 'Confirmar' });
+            confirmBtn.appendChild(confirmIcon);
+            confirmBtn.appendChild(confirmText);
 
-        confirmBtns.appendChild(confirmBtn);
-        confirmBtns.appendChild(cancelBtn);
-        confirmBox.appendChild(confirmLabel);
-        confirmBox.appendChild(confirmBtns);
+            const cancelBtn = createSafeElement('button', {
+                className: 'cultural-popup__cancel-btn',
+                text: 'Cancelar',
+                attrs: { type: 'button' },
+            });
+
+            confirmBtns.appendChild(confirmBtn);
+            confirmBtns.appendChild(cancelBtn);
+            confirmBox.appendChild(confirmLabel);
+            confirmBox.appendChild(confirmBtns);
+
+            deleteBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                errorBox.textContent = '';
+                actionRow.classList.add('d-none');
+                confirmBox.classList.remove('d-none');
+            });
+
+            cancelBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                errorBox.textContent = '';
+                confirmBox.classList.add('d-none');
+                actionRow.classList.remove('d-none');
+            });
+
+            confirmBtn.addEventListener('click', async (event) => {
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                errorBox.textContent = '';
+
+                confirmBtn.disabled = true;
+                cancelBtn.disabled = true;
+                confirmIcon.className = 'fas fa-spinner fa-spin me-1';
+                confirmText.textContent = 'Excluindo...';
+
+                try {
+                    await onDeletePin(pin);
+                } catch (err) {
+                    errorBox.textContent = err?.message || 'Não foi possível excluir o pin.';
+                    errorBox.classList.remove('d-none');
+                    confirmBtn.disabled = false;
+                    cancelBtn.disabled = false;
+                    confirmIcon.className = 'fas fa-check me-1';
+                    confirmText.textContent = 'Confirmar';
+                }
+            });
+        }
 
         const errorBox = createSafeElement('div', {
             className: 'cultural-popup__alert cultural-popup__alert--error d-none',
             attrs: { role: 'alert' },
         });
 
-        deleteBtn.addEventListener('click', (event) => {
-            event.stopPropagation();
-            errorBox.classList.add('d-none');
-            errorBox.textContent = '';
-            deleteBtn.classList.add('d-none');
-            confirmBox.classList.remove('d-none');
-        });
+        if (editBtn && typeof onEditPin === 'function') {
+            editForm = createSafeElement('form', {
+                className: 'cultural-popup__edit-form d-none',
+                attrs: { novalidate: 'novalidate' },
+            });
 
-        cancelBtn.addEventListener('click', (event) => {
-            event.stopPropagation();
-            errorBox.classList.add('d-none');
-            errorBox.textContent = '';
-            confirmBox.classList.add('d-none');
-            deleteBtn.classList.remove('d-none');
-        });
-
-        confirmBtn.addEventListener('click', async (event) => {
-            event.stopPropagation();
-            errorBox.classList.add('d-none');
-            errorBox.textContent = '';
-
-            confirmBtn.disabled = true;
-            cancelBtn.disabled = true;
-            confirmIcon.className = 'fas fa-spinner fa-spin me-1';
-            confirmText.textContent = 'Excluindo...';
-
-            try {
-                await onDeletePin(pin);
-            } catch (err) {
-                errorBox.textContent = err?.message || 'Não foi possível excluir o pin.';
-                errorBox.classList.remove('d-none');
-                confirmBtn.disabled = false;
-                cancelBtn.disabled = false;
-                confirmIcon.className = 'fas fa-check me-1';
-                confirmText.textContent = 'Confirmar';
+            const editTitleInput = createSafeElement('input', {
+                className: 'cultural-popup__input',
+                attrs: {
+                    type: 'text',
+                    maxlength: String(PIN_LIMITS.MAX_TITULO),
+                    required: 'required',
+                    value: pin.titulo,
+                    placeholder: 'Título *',
+                },
+            });
+            const editCatSelect = createSafeElement('select', {
+                className: 'cultural-popup__select',
+            });
+            editCatSelect.appendChild(
+                createSafeElement('option', { text: 'Sem categoria', attrs: { value: '' } })
+            );
+            for (const cat of CULTURAL_CATEGORIES) {
+                const opt = createSafeElement('option', {
+                    text: cat.label,
+                    attrs: { value: cat.value },
+                });
+                if (cat.value === pin.categoria) {
+                    opt.selected = true;
+                }
+                editCatSelect.appendChild(opt);
             }
-        });
+            const editDescTextarea = createSafeElement('textarea', {
+                className: 'cultural-popup__textarea',
+                attrs: {
+                    rows: '3',
+                    maxlength: String(PIN_LIMITS.MAX_DESCRICAO),
+                    required: 'required',
+                    placeholder: 'Descrição *',
+                },
+            });
+            editDescTextarea.value = pin.descricao;
 
-        actions.appendChild(deleteBtn);
-        actions.appendChild(confirmBox);
+            let removePhotoCheck = null;
+            if (isSafeMediaUrl(pin.imagemUrl)) {
+                const removeWrap = createSafeElement('label', {
+                    className: 'cultural-popup__remove-photo-check',
+                });
+                removePhotoCheck = createSafeElement('input', {
+                    attrs: { type: 'checkbox' },
+                });
+                removeWrap.appendChild(removePhotoCheck);
+                removeWrap.appendChild(document.createTextNode(' Remover foto atual'));
+                editForm.appendChild(editTitleInput);
+                editForm.appendChild(editCatSelect);
+                editForm.appendChild(editDescTextarea);
+                editForm.appendChild(removeWrap);
+            } else {
+                editForm.appendChild(editTitleInput);
+                editForm.appendChild(editCatSelect);
+                editForm.appendChild(editDescTextarea);
+            }
+
+            const editBtns = createSafeElement('div', { className: 'cultural-popup__confirm-buttons' });
+            const saveEditBtn = createSafeElement('button', {
+                className: 'cultural-popup__save-btn',
+                text: 'Salvar',
+                attrs: { type: 'submit' },
+            });
+            const cancelEditBtn = createSafeElement('button', {
+                className: 'cultural-popup__cancel-btn',
+                text: 'Cancelar',
+                attrs: { type: 'button' },
+            });
+            editBtns.appendChild(saveEditBtn);
+            editBtns.appendChild(cancelEditBtn);
+            editForm.appendChild(editBtns);
+
+            editBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                actionRow.classList.add('d-none');
+                editForm.classList.remove('d-none');
+            });
+
+            cancelEditBtn.addEventListener('click', (event) => {
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                editForm.classList.add('d-none');
+                actionRow.classList.remove('d-none');
+            });
+
+            editForm.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                errorBox.classList.add('d-none');
+                errorBox.textContent = '';
+
+                saveEditBtn.disabled = true;
+                cancelEditBtn.disabled = true;
+                saveEditBtn.textContent = 'Salvando...';
+
+                try {
+                    await onEditPin(pin, {
+                        titulo: editTitleInput.value,
+                        categoria: editCatSelect.value,
+                        descricao: editDescTextarea.value,
+                        remover_foto: Boolean(removePhotoCheck?.checked),
+                    });
+                } catch (err) {
+                    errorBox.textContent = err?.message || 'Não foi possível salvar as alterações.';
+                    errorBox.classList.remove('d-none');
+                    saveEditBtn.disabled = false;
+                    cancelEditBtn.disabled = false;
+                    saveEditBtn.textContent = 'Salvar';
+                }
+            });
+        }
+
+        actions.appendChild(actionRow);
+        if (confirmBox) actions.appendChild(confirmBox);
+        if (editForm) actions.appendChild(editForm);
         actions.appendChild(errorBox);
         container.appendChild(actions);
     }

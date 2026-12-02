@@ -37,14 +37,21 @@ $routeAliases = [
     'pins' => ['PinController', 'handle'],
     'pin/index' => ['PinController', 'index'],
     'pin/store' => ['PinController', 'store'],
+    'pin/update' => ['PinController', 'update'],
+    'pin/feedback' => ['PinController', 'feedback'],
     'pin/delete' => ['PinController', 'destroy'],
     'pin/destroy' => ['PinController', 'destroy'],
+    'admin' => ['AdminController', 'index'],
 ];
 
 if (isset($routeAliases[$rawRoute])) {
     [$ctrlName, $method] = $routeAliases[$rawRoute];
     $controller = 'App\\Controllers\\' . $ctrlName;
     $params = [];
+} elseif (preg_match('#^pins/(\d+)/feedback$#', $rawRoute, $matches)) {
+    $controller = 'App\\Controllers\\PinController';
+    $method = 'feedback';
+    $params = [(int) $matches[1]];
 } elseif (preg_match('#^pins/(\d+)$#', $rawRoute, $matches)) {
     $controller = 'App\\Controllers\\PinController';
     $method = 'handle';

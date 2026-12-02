@@ -6,12 +6,35 @@ if (!function_exists('url')) {
     require_once __DIR__ . '/../helpers.php';
 }
 
+use App\Models\User;
+
+$currentUserId = isset($_SESSION['user']['id']) ? (int) $_SESSION['user']['id'] : null;
+$isAdmin = false;
+
+if ($currentUserId !== null && $currentUserId > 0) {
+    try {
+        $userStatus = User::getStatus($currentUserId);
+        if ($userStatus !== User::STATUS_ATIVO) {
+            unset($_SESSION['user']);
+            $currentUserId = null;
+        } else {
+            $isAdmin = User::isAdmin($currentUserId);
+            $_SESSION['user']['is_admin'] = $isAdmin;
+        }
+    } catch (\PDOException) {
+        $isAdmin = (bool) ($_SESSION['user']['is_admin'] ?? false);
+    }
+}
+
 $csrfToken = csrf_token();
 $appClientConfig = [
     'pinsEndpoint' => url('pins'),
+    'pinUpdateEndpoint' => url('pin/update'),
+    'pinFeedbackEndpoint' => url('pin/feedback'),
     'csrfToken' => $csrfToken,
     'cartoApiKey' => env('CARTO_API_KEY', ''),
-    'currentUserId' => isset($_SESSION['user']['id']) ? (int) $_SESSION['user']['id'] : null,
+    'currentUserId' => $currentUserId,
+    'isAdmin' => $isAdmin,
 ];
 ?>
 <!doctype html>
@@ -55,6 +78,13 @@ $appClientConfig = [
                             <li class="nav-item me-2 text-secondary">
                                 <i class="fas fa-user-circle me-1 text-primary"></i>Olá, <strong><?= e($_SESSION['user']['nome'] ?? '') ?></strong>
                             </li>
+                            <?php if ($isAdmin): ?>
+                                <li class="nav-item">
+                                    <a class="btn btn-primary btn-sm" href="<?= url('admin') ?>">
+                                        <i class="fas fa-shield-halved me-1"></i>Painel Admin
+                                    </a>
+                                </li>
+                            <?php endif; ?>
                             <li class="nav-item">
                                 <a class="btn btn-outline-danger btn-sm" href="<?= url('user/logout') ?>">
                                     <i class="fas fa-sign-out-alt me-1"></i>Sair
