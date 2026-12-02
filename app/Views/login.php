@@ -1,70 +1,6 @@
 <?php
-if (session_status() !== PHP_SESSION_ACTIVE) {
-    session_start();
-}
-
-// Garante o carregamento dos helpers se a view for acessada diretamente
-if (!function_exists('url')) {
-    require_once __DIR__ . '/../helpers.php';
-}
-
-// Garante o carregamento dos modelos se a view for acessada diretamente
-if (!class_exists('App\Models\Database')) {
-    $dbFile = __DIR__ . '/../Models/Database.php';
-    if (!file_exists($dbFile)) {
-        $dbFile = __DIR__ . '/../../Models/Database.php';
-    }
-    if (file_exists($dbFile)) {
-        require_once $dbFile;
-    }
-}
-if (!class_exists('App\Models\User')) {
-    $userFile = __DIR__ . '/../Models/User.php';
-    if (!file_exists($userFile)) {
-        $userFile = __DIR__ . '/../../Models/User.php';
-    }
-    if (file_exists($userFile)) {
-        require_once $userFile;
-    }
-}
-
-use App\Models\Database;
-use App\Models\User;
-
-$error = '';
-$success = '';
-$nome = '';
-
-// Teste de conexão com o banco de dados
-$dbConectado = false;
-try {
-    Database::connect();
-    $dbConectado = true;
-} catch (\Exception $e) {
-    $error = 'Não foi possível conectar ao banco de dados: ' . $e->getMessage();
-}
-
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $dbConectado) {
-    $nome = trim($_POST['username'] ?? '');
-    $senha = $_POST['password'] ?? '';
-
-    if ($nome === '' || $senha === '') {
-        $error = 'Por favor, preencha o usuário e a senha.';
-    } else {
-        try {
-            $loginResult = User::attemptLogin($nome, $senha);
-            if ($loginResult['ok'] && $loginResult['user']) {
-                $_SESSION['user'] = $loginResult['user'];
-                header('Location: ' . url());
-                exit;
-            } else {
-                $error = $loginResult['error'] ?? 'Usuário ou senha incorretos.';
-            }
-        } catch (\PDOException $e) {
-            $error = 'Erro ao consultar banco de dados: ' . $e->getMessage();
-        }
-    }
-}
+$error = $error ?? '';
+$nome = $nome ?? '';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -130,6 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $dbConectado) {
                     <?php endif; ?>
 
                     <form method="POST">
+                        <input type="hidden" name="_csrf" value="<?= e(csrf_token()) ?>">
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Nome de Usuário</label>
                             <div class="input-group">

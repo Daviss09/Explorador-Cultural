@@ -41,8 +41,8 @@ CREATE TABLE `localizacao` (
   `idLocal` int(11) NOT NULL,
   `regiao` varchar(100) DEFAULT NULL,
   `uf` char(2) DEFAULT NULL,
-  `cidade` varchar(100) DEFAULT NULL,
-  `idPin` int(11) NOT NULL
+  `cidade` varchar(120) DEFAULT NULL,
+  `idPin` int(10) UNSIGNED NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
@@ -56,7 +56,7 @@ CREATE TABLE `midia` (
   `tipo` varchar(50) DEFAULT NULL,
   `url` varchar(255) NOT NULL,
   `descricao` text DEFAULT NULL,
-  `idPin` int(10) unsigned NOT NULL
+  `idPin` int(11) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
@@ -74,6 +74,7 @@ CREATE TABLE `pins_culturais` (
   `estado` char(2) NOT NULL,
   `latitude` decimal(9,6) NOT NULL,
   `longitude` decimal(9,6) NOT NULL,
+  `imagem_url` varchar(255) DEFAULT NULL,
   `usuario_id` int(11) DEFAULT NULL,
   `criadoEm` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -115,14 +116,14 @@ ALTER TABLE `administrador`
 --
 ALTER TABLE `localizacao`
   ADD PRIMARY KEY (`idLocal`),
-  ADD KEY `fk_localizacao_pin` (`idPin`);
+  ADD KEY `idx_localizacao_id_pin` (`idPin`);
 
 --
 -- Índices de tabela `midia`
 --
 ALTER TABLE `midia`
   ADD PRIMARY KEY (`idMidia`),
-  ADD KEY `fk_midia_pin` (`idPin`);
+  ADD KEY `idx_midia_id_pin` (`idPin`);
 
 --
 -- Índices de tabela `pins_culturais`
@@ -180,13 +181,13 @@ ALTER TABLE `administrador`
 -- Restrições para tabelas `localizacao`
 --
 ALTER TABLE `localizacao`
-  ADD CONSTRAINT `fk_localizacao_pin` FOREIGN KEY (`idPin`) REFERENCES `pin` (`idPin`) ON DELETE CASCADE;
+  ADD CONSTRAINT `fk_localizacao_pins_culturais` FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE;
 
 --
 -- Restrições para tabelas `midia`
 --
 ALTER TABLE `midia`
-  ADD CONSTRAINT `fk_midia_pin` FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE;
+  ADD CONSTRAINT `fk_midia_pin` FOREIGN KEY (`idPin`) REFERENCES `pin` (`idPin`) ON DELETE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

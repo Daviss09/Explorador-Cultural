@@ -19,15 +19,3 @@ CREATE TABLE IF NOT EXISTS `pins_culturais` (
   KEY `idx_pins_criado_em` (`criadoEm`),
   KEY `idx_pins_estado_cidade` (`estado`, `cidade`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS `midia` (
-  `idMidia` INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `tipo` VARCHAR(50) NOT NULL,
-  `url` VARCHAR(255) NOT NULL,
-  `descricao` TEXT NULL DEFAULT NULL,
-  `idPin` INT UNSIGNED NOT NULL,
-  PRIMARY KEY (`idMidia`),
-  KEY `idx_midia_pin` (`idPin`),
-  CONSTRAINT `fk_midia_pins_culturais`
-    FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
