@@ -17,7 +17,7 @@ Aplicação web GIS em tempo real para mapear manifestações culturais em todos
 
 O projeto utiliza a conexão já configurada em `config/database.php` (`App\Models\Database`):
 
-1. A tabela `pins_culturais` é criada automaticamente na primeira requisição caso ainda não exista no banco `exploradorcultural` (ou pode ser importada manualmente via [`database/pins_culturais.sql`](./database/pins_culturais.sql)).
+1. As tabelas `pins_culturais`, `localizacao` e `midia` são criadas/ajustadas automaticamente na primeira requisição. `localizacao` guarda região, UF e cidade associadas ao pin. A foto enviada continua em `pins_culturais.imagem_url`; `midia.url` é reservada para um eventual link externo e não é preenchida com o caminho da foto. O recurso de link externo não faz parte do fluxo atual. As tabelas filhas referenciam `pins_culturais.id` e são removidas junto com o pin. O esquema também pode ser importado via [`database/pins_culturais.sql`](./database/pins_culturais.sql).
 2. Endpoints REST internos:
    - `GET /pins` (suporta `?afterId=<id>` para sincronização incremental a cada 4s)
    - `POST /pins` (protegido por token CSRF `X-CSRF-Token`, *prepared statements* PDO e validação estrita de tamanho, categoria permitida e coordenadas no Brasil)

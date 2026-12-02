@@ -33,7 +33,7 @@ class Pin
     private static bool $tableEnsured = false;
 
     /**
-     * Garante que a tabela `pins_culturais` exista no banco `exploradorcultural`.
+     * Garante o esquema do pin e de seus componentes no banco `exploradorcultural`.
      */
     public static function ensureTable(): void
     {
@@ -69,7 +69,127 @@ class Pin
             );
         }
 
+        self::ensureCompositionTables($pdo);
+        self::backfillCompositionTables($pdo);
+
         self::$tableEnsured = true;
+    }
+
+    private static function ensureCompositionTables(\PDO $pdo): void
+    {
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `localizacao` (
+                `idLocal` INT NOT NULL AUTO_INCREMENT,
+                `regiao` VARCHAR(100) DEFAULT NULL,
+                `uf` CHAR(2) DEFAULT NULL,
+                `cidade` VARCHAR(120) DEFAULT NULL,
+                `idPin` INT UNSIGNED NOT NULL,
+                PRIMARY KEY (`idLocal`),
+                KEY `idx_localizacao_id_pin` (`idPin`),
+                CONSTRAINT `fk_localizacao_pins_culturais`
+                    FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `midia` (
+                `idMidia` INT NOT NULL AUTO_INCREMENT,
+                `tipo` VARCHAR(50) DEFAULT NULL,
+                `url` VARCHAR(255) NOT NULL,
+                `descricao` TEXT DEFAULT NULL,
+                `idPin` INT UNSIGNED NOT NULL,
+                PRIMARY KEY (`idMidia`),
+                KEY `idx_midia_id_pin` (`idPin`),
+                CONSTRAINT `fk_midia_pins_culturais`
+                    FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+
+        $cityColumn = $pdo->query("SHOW COLUMNS FROM `localizacao` LIKE 'cidade'")->fetch(PDO::FETCH_ASSOC);
+        if (
+            $cityColumn &&
+            preg_match('/^varchar\((\d+)\)$/i', (string) $cityColumn['Type'], $cityTypeMatch) === 1 &&
+            (int) $cityTypeMatch[1] < self::MAX_CIDADE
+        ) {
+            $pdo->exec(
+                'ALTER TABLE `localizacao`
+                 MODIFY `cidade` VARCHAR(' . self::MAX_CIDADE . ') DEFAULT NULL'
+            );
+        }
+
+        self::ensurePinForeignKey($pdo, 'localizacao', 'fk_localizacao_pins_culturais');
+        self::ensurePinForeignKey($pdo, 'midia', 'fk_midia_pins_culturais');
+    }
+
+    private static function ensurePinForeignKey(\PDO $pdo, string $table, string $constraint): void
+    {
+        $columnStmt = $pdo->prepare(
+            'SELECT COLUMN_TYPE, IS_NULLABLE
+             FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :table AND COLUMN_NAME = \'idPin\''
+        );
+        $columnStmt->execute([':table' => $table]);
+        $column = $columnStmt->fetch(\PDO::FETCH_ASSOC);
+        if (!$column) {
+            throw new \RuntimeException('A coluna idPin não existe na tabela ' . $table . '.');
+        }
+
+        $columnIsCompatible =
+            stripos((string) $column['COLUMN_TYPE'], 'unsigned') !== false &&
+            $column['IS_NULLABLE'] === 'NO';
+
+        $foreignKeyStmt = $pdo->prepare(
+            'SELECT CONSTRAINT_NAME, REFERENCED_TABLE_NAME
+             FROM information_schema.KEY_COLUMN_USAGE
+             WHERE CONSTRAINT_SCHEMA = DATABASE()
+               AND TABLE_NAME = :table
+               AND COLUMN_NAME = \'idPin\'
+               AND REFERENCED_TABLE_NAME IS NOT NULL'
+        );
+        $foreignKeyStmt->execute([':table' => $table]);
+        $hasCorrectForeignKey = false;
+        foreach ($foreignKeyStmt->fetchAll(\PDO::FETCH_ASSOC) as $foreignKey) {
+            if ($columnIsCompatible && $foreignKey['REFERENCED_TABLE_NAME'] === 'pins_culturais') {
+                $hasCorrectForeignKey = true;
+                continue;
+            }
+
+            $constraintName = str_replace('`', '``', (string) $foreignKey['CONSTRAINT_NAME']);
+            $pdo->exec("ALTER TABLE `{$table}` DROP FOREIGN KEY `{$constraintName}`");
+        }
+
+        if (!$columnIsCompatible) {
+            $pdo->exec("ALTER TABLE `{$table}` MODIFY `idPin` INT UNSIGNED NOT NULL");
+        }
+
+        if (!$hasCorrectForeignKey) {
+            $pdo->exec(
+                "ALTER TABLE `{$table}`
+                 ADD CONSTRAINT `{$constraint}`
+                 FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE"
+            );
+        }
+    }
+
+    private static function backfillCompositionTables(\PDO $pdo): void
+    {
+        $pdo->exec(
+            'INSERT INTO `localizacao` (`regiao`, `uf`, `cidade`, `idPin`)
+             SELECT
+                CASE
+                    WHEN p.estado IN (\'AC\', \'AP\', \'AM\', \'PA\', \'RO\', \'RR\', \'TO\') THEN \'Norte\'
+                    WHEN p.estado IN (\'AL\', \'BA\', \'CE\', \'MA\', \'PB\', \'PE\', \'PI\', \'RN\', \'SE\') THEN \'Nordeste\'
+                    WHEN p.estado IN (\'DF\', \'GO\', \'MT\', \'MS\') THEN \'Centro-Oeste\'
+                    WHEN p.estado IN (\'ES\', \'MG\', \'RJ\', \'SP\') THEN \'Sudeste\'
+                    WHEN p.estado IN (\'PR\', \'RS\', \'SC\') THEN \'Sul\'
+                    ELSE NULL
+                END,
+                p.estado,
+                p.cidade,
+                p.id
+             FROM `pins_culturais` p
+             LEFT JOIN `localizacao` l ON l.idPin = p.id
+             WHERE l.idPin IS NULL'
+        );
     }
 
     /**
@@ -279,46 +399,65 @@ class Pin
         self::ensureTable();
         $pdo = Database::connect();
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
-             VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
-        );
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
+                 VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
+            );
+            $stmt->execute([
+                ':titulo' => $validatedData['titulo'],
+                ':descricao' => $validatedData['descricao'],
+                ':categoria' => $validatedData['categoria'],
+                ':cidade' => $validatedData['cidade'],
+                ':estado' => $validatedData['estado'],
+                ':latitude' => $validatedData['latitude'],
+                ':longitude' => $validatedData['longitude'],
+                ':imagem_url' => $imagemUrl,
+                ':usuario_id' => $usuarioId,
+            ]);
 
-        $stmt->execute([
-            ':titulo' => $validatedData['titulo'],
-            ':descricao' => $validatedData['descricao'],
-            ':categoria' => $validatedData['categoria'],
-            ':cidade' => $validatedData['cidade'],
-            ':estado' => $validatedData['estado'],
-            ':latitude' => $validatedData['latitude'],
-            ':longitude' => $validatedData['longitude'],
-            ':imagem_url' => $imagemUrl,
-            ':usuario_id' => $usuarioId,
-        ]);
+            $newId = (int) $pdo->lastInsertId();
+            $location = $pdo->prepare(
+                'INSERT INTO `localizacao` (`regiao`, `uf`, `cidade`, `idPin`)
+                 VALUES (:regiao, :uf, :cidade, :idPin)'
+            );
+            $location->execute([
+                ':regiao' => self::regionForUf((string) $validatedData['estado']),
+                ':uf' => $validatedData['estado'],
+                ':cidade' => $validatedData['cidade'],
+                ':idPin' => $newId,
+            ]);
 
-        $newId = (int) $pdo->lastInsertId();
-        $select = $pdo->prepare(
-            'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id, criadoEm
-             FROM pins_culturais
-             WHERE id = ?'
-        );
-        $select->execute([$newId]);
-        $row = $select->fetch(PDO::FETCH_ASSOC);
+            $select = $pdo->prepare(
+                'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id, criadoEm
+                 FROM pins_culturais
+                 WHERE id = ?'
+            );
+            $select->execute([$newId]);
+            $row = $select->fetch(PDO::FETCH_ASSOC);
+            $pdo->commit();
 
-        if (!$row) {
-            return [
-                'id' => $newId,
-                ...$validatedData,
-                'imagemUrl' => $imagemUrl !== null ? url($imagemUrl) : null,
-                'usuarioId' => $usuarioId,
-                'criadoEm' => date('c'),
-                'likesCount' => 0,
-                'dislikesCount' => 0,
-                'userFeedback' => null,
-            ];
+            if (!$row) {
+                return [
+                    'id' => $newId,
+                    ...$validatedData,
+                    'imagemUrl' => $imagemUrl !== null ? url($imagemUrl) : null,
+                    'usuarioId' => $usuarioId,
+                    'criadoEm' => date('c'),
+                    'likesCount' => 0,
+                    'dislikesCount' => 0,
+                    'userFeedback' => null,
+                ];
+            }
+
+            return self::formatRow($row);
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
         }
-
-        return self::formatRow($row);
     }
 
     /**
@@ -407,22 +546,32 @@ class Pin
             $nextImage = null;
         }
 
-        $upd = $pdo->prepare(
-            'UPDATE pins_culturais
-             SET titulo = :titulo,
-                 descricao = :descricao,
-                 categoria = :categoria,
-                 imagem_url = :imagem_url
-             WHERE id = :id
-             LIMIT 1'
-        );
-        $upd->execute([
-            ':titulo' => $validatedData['titulo'],
-            ':descricao' => $validatedData['descricao'],
-            ':categoria' => $validatedData['categoria'],
-            ':imagem_url' => $nextImage,
-            ':id' => $pinId,
-        ]);
+        $pdo->beginTransaction();
+        try {
+            $upd = $pdo->prepare(
+                'UPDATE pins_culturais
+                 SET titulo = :titulo,
+                     descricao = :descricao,
+                     categoria = :categoria,
+                     imagem_url = :imagem_url
+                 WHERE id = :id
+                 LIMIT 1'
+            );
+            $upd->execute([
+                ':titulo' => $validatedData['titulo'],
+                ':descricao' => $validatedData['descricao'],
+                ':categoria' => $validatedData['categoria'],
+                ':imagem_url' => $nextImage,
+                ':id' => $pinId,
+            ]);
+
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
 
         if ($oldImage !== null && $oldImage !== $nextImage) {
             self::deleteLocalImage($oldImage);
@@ -463,15 +612,30 @@ class Pin
             return 'forbidden';
         }
 
-        $deleteStmt = $pdo->prepare(
-            'DELETE FROM pins_culturais
-             WHERE id = ?
-             LIMIT 1'
-        );
-        $deleteStmt->execute([$pinId]);
+        $pdo->beginTransaction();
+        try {
+            $deleteMedia = $pdo->prepare('DELETE FROM `midia` WHERE `idPin` = ?');
+            $deleteMedia->execute([$pinId]);
+            $deleteLocation = $pdo->prepare('DELETE FROM `localizacao` WHERE `idPin` = ?');
+            $deleteLocation->execute([$pinId]);
 
-        if ($deleteStmt->rowCount() <= 0) {
-            return 'not_found';
+            $deleteStmt = $pdo->prepare(
+                'DELETE FROM pins_culturais
+                 WHERE id = ?
+                 LIMIT 1'
+            );
+            $deleteStmt->execute([$pinId]);
+
+            if ($deleteStmt->rowCount() <= 0) {
+                $pdo->rollBack();
+                return 'not_found';
+            }
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
         }
 
         if (!empty($row['imagem_url'])) {
@@ -489,6 +653,18 @@ class Pin
     public static function deleteOwnedByUser(int $pinId, int $usuarioId): string
     {
         return self::deletePin($pinId, $usuarioId, false);
+    }
+
+    private static function regionForUf(string $uf): ?string
+    {
+        return match ($uf) {
+            'AC', 'AP', 'AM', 'PA', 'RO', 'RR', 'TO' => 'Norte',
+            'AL', 'BA', 'CE', 'MA', 'PB', 'PE', 'PI', 'RN', 'SE' => 'Nordeste',
+            'DF', 'GO', 'MT', 'MS' => 'Centro-Oeste',
+            'ES', 'MG', 'RJ', 'SP' => 'Sudeste',
+            'PR', 'RS', 'SC' => 'Sul',
+            default => null,
+        };
     }
 
     public static function deleteLocalImage(string $relativePath): void
