@@ -5,7 +5,7 @@ import {
   MAP_CONFIG,
   VECTOR_PANES,
 } from "../config/mapConstants.js?v=2";
-import { buildPinDetailPopupElement } from "../components/popupTemplates.js?v=2";
+import { buildPinDetailPopupElement } from "../components/popupTemplates.js?v=3";
 import {
   buildMunicipioSpatialIndex,
   findMunicipioAtLatLng,

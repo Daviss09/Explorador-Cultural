@@ -69,6 +69,20 @@ class Pin
             );
         }
 
+        $pdo->exec(
+            'CREATE TABLE IF NOT EXISTS `midia` (
+                `idMidia` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `tipo` VARCHAR(50) NOT NULL,
+                `url` VARCHAR(255) NOT NULL,
+                `descricao` TEXT NULL DEFAULT NULL,
+                `idPin` INT UNSIGNED NOT NULL,
+                PRIMARY KEY (`idMidia`),
+                KEY `idx_midia_pin` (`idPin`),
+                CONSTRAINT `fk_midia_pins_culturais`
+                    FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci'
+        );
+
         self::$tableEnsured = true;
     }
 
@@ -88,6 +102,9 @@ class Pin
         $baseSelect = 'SELECT
                 p.id, p.titulo, p.descricao, p.categoria, p.cidade, p.estado,
                 p.latitude, p.longitude, p.imagem_url, p.usuario_id, p.criadoEm,
+                (SELECT m.url FROM midia m
+                 WHERE m.idPin = p.id AND m.tipo = \'saiba-mais\'
+                 ORDER BY m.idMidia DESC LIMIT 1) AS saiba_mais_url,
                 COALESCE(SUM(CASE WHEN f.tipo = \'like\' THEN 1 ELSE 0 END), 0) AS likes_count,
                 COALESCE(SUM(CASE WHEN f.tipo = \'dislike\' THEN 1 ELSE 0 END), 0) AS dislikes_count,
                 MAX(CASE WHEN f.usuario_id = :uid THEN f.tipo ELSE NULL END) AS user_feedback
@@ -134,6 +151,9 @@ class Pin
             'SELECT
                 p.id, p.titulo, p.descricao, p.categoria, p.cidade, p.estado,
                 p.latitude, p.longitude, p.imagem_url, p.usuario_id, p.criadoEm,
+                (SELECT m.url FROM midia m
+                 WHERE m.idPin = p.id AND m.tipo = \'saiba-mais\'
+                 ORDER BY m.idMidia DESC LIMIT 1) AS saiba_mais_url,
                 COALESCE(SUM(CASE WHEN f.tipo = \'like\' THEN 1 ELSE 0 END), 0) AS likes_count,
                 COALESCE(SUM(CASE WHEN f.tipo = \'dislike\' THEN 1 ELSE 0 END), 0) AS dislikes_count,
                 MAX(CASE WHEN f.usuario_id = :uid THEN f.tipo ELSE NULL END) AS user_feedback
@@ -208,6 +228,7 @@ class Pin
         $categoria = self::normalizeSingleLine((string) ($input['categoria'] ?? ''));
         $cidade = self::normalizeSingleLine((string) ($input['cidade'] ?? ''));
         $estado = strtoupper(self::normalizeSingleLine((string) ($input['estado'] ?? '')));
+        $saibaMaisUrl = self::normalizeSingleLine((string) ($input['saibaMaisUrl'] ?? ''));
 
         $latRaw = $input['latitude'] ?? null;
         $lngRaw = $input['longitude'] ?? null;
@@ -241,6 +262,18 @@ class Pin
             $errors[] = 'UF inválida para o ponto selecionado.';
         }
 
+        if (mb_strlen($saibaMaisUrl, 'UTF-8') > 255) {
+            $errors[] = 'O link Saiba Mais deve ter no máximo 255 caracteres.';
+        } elseif (
+            $saibaMaisUrl !== '' &&
+            (
+                filter_var($saibaMaisUrl, FILTER_VALIDATE_URL) === false ||
+                !\in_array(strtolower((string) parse_url($saibaMaisUrl, PHP_URL_SCHEME)), ['http', 'https'], true)
+            )
+        ) {
+            $errors[] = 'Informe um link Saiba Mais válido, iniciado por http:// ou https://.';
+        }
+
         if (
             !is_finite($latitude) || !is_finite($longitude) ||
             $latitude < -35.0 || $latitude > 6.0 ||
@@ -260,6 +293,7 @@ class Pin
                 'estado' => $estado,
                 'latitude' => round($latitude, 6),
                 'longitude' => round($longitude, 6),
+                'saibaMaisUrl' => $saibaMaisUrl,
             ],
         ];
     }
@@ -275,37 +309,62 @@ class Pin
         self::ensureTable();
         $pdo = Database::connect();
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
-             VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
-        );
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'INSERT INTO pins_culturais (titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id)
+                 VALUES (:titulo, :descricao, :categoria, :cidade, :estado, :latitude, :longitude, :imagem_url, :usuario_id)'
+            );
 
-        $stmt->execute([
-            ':titulo' => $validatedData['titulo'],
-            ':descricao' => $validatedData['descricao'],
-            ':categoria' => $validatedData['categoria'],
-            ':cidade' => $validatedData['cidade'],
-            ':estado' => $validatedData['estado'],
-            ':latitude' => $validatedData['latitude'],
-            ':longitude' => $validatedData['longitude'],
-            ':imagem_url' => $imagemUrl,
-            ':usuario_id' => $usuarioId,
-        ]);
+            $stmt->execute([
+                ':titulo' => $validatedData['titulo'],
+                ':descricao' => $validatedData['descricao'],
+                ':categoria' => $validatedData['categoria'],
+                ':cidade' => $validatedData['cidade'],
+                ':estado' => $validatedData['estado'],
+                ':latitude' => $validatedData['latitude'],
+                ':longitude' => $validatedData['longitude'],
+                ':imagem_url' => $imagemUrl,
+                ':usuario_id' => $usuarioId,
+            ]);
 
-        $newId = (int) $pdo->lastInsertId();
-        $select = $pdo->prepare(
-            'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude, imagem_url, usuario_id, criadoEm
-             FROM pins_culturais
-             WHERE id = ?'
-        );
-        $select->execute([$newId]);
-        $row = $select->fetch(PDO::FETCH_ASSOC);
+            $newId = (int) $pdo->lastInsertId();
+            if ($validatedData['saibaMaisUrl'] !== '') {
+                $mediaStmt = $pdo->prepare(
+                    'INSERT INTO midia (tipo, url, descricao, idPin)
+                     VALUES (\'saiba-mais\', :url, \'Saiba Mais\', :pinId)'
+                );
+                $mediaStmt->execute([
+                    ':url' => $validatedData['saibaMaisUrl'],
+                    ':pinId' => $newId,
+                ]);
+            }
+
+            $select = $pdo->prepare(
+                'SELECT id, titulo, descricao, categoria, cidade, estado, latitude, longitude,
+                        imagem_url, usuario_id, criadoEm,
+                        (SELECT m.url FROM midia m
+                         WHERE m.idPin = pins_culturais.id AND m.tipo = \'saiba-mais\'
+                         ORDER BY m.idMidia DESC LIMIT 1) AS saiba_mais_url
+                 FROM pins_culturais
+                 WHERE id = ?'
+            );
+            $select->execute([$newId]);
+            $row = $select->fetch(PDO::FETCH_ASSOC);
+            $pdo->commit();
+        } catch (\Throwable $error) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $error;
+        }
 
         if (!$row) {
             return [
                 'id' => $newId,
                 ...$validatedData,
                 'imagemUrl' => $imagemUrl !== null ? url($imagemUrl) : null,
+                'saibaMaisUrl' => $validatedData['saibaMaisUrl'],
                 'usuarioId' => $usuarioId,
                 'criadoEm' => date('c'),
                 'likesCount' => 0,
@@ -526,6 +585,9 @@ class Pin
             'latitude' => (float) $row['latitude'],
             'longitude' => (float) $row['longitude'],
             'imagemUrl' => $rawImagePath !== '' ? url($rawImagePath) : null,
+            'saibaMaisUrl' => isset($row['saiba_mais_url']) && $row['saiba_mais_url'] !== ''
+                ? (string) $row['saiba_mais_url']
+                : null,
             'usuarioId' => isset($row['usuario_id']) ? (int) $row['usuario_id'] : null,
             'criadoEm' => $timestamp !== false ? date('c', $timestamp) : $rawDate,
             'likesCount' => isset($row['likes_count']) ? (int) $row['likes_count'] : 0,

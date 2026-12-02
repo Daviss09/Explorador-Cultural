@@ -56,7 +56,7 @@ CREATE TABLE `midia` (
   `tipo` varchar(50) DEFAULT NULL,
   `url` varchar(255) NOT NULL,
   `descricao` text DEFAULT NULL,
-  `idPin` int(11) NOT NULL
+  `idPin` int(10) unsigned NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 -- --------------------------------------------------------
@@ -186,7 +186,7 @@ ALTER TABLE `localizacao`
 -- Restrições para tabelas `midia`
 --
 ALTER TABLE `midia`
-  ADD CONSTRAINT `fk_midia_pin` FOREIGN KEY (`idPin`) REFERENCES `pin` (`idPin`) ON DELETE CASCADE;
+  ADD CONSTRAINT `fk_midia_pin` FOREIGN KEY (`idPin`) REFERENCES `pins_culturais` (`id`) ON DELETE CASCADE;
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

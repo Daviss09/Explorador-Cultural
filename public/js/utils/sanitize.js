@@ -80,6 +80,7 @@ export function validateCulturalPinPayload(raw) {
     const categoria = ALLOWED_CATEGORY_SET.has(categoriaRaw) ? categoriaRaw : '';
     const cidade = sanitizeSingleLine(raw?.cidade);
     const estado = sanitizeSingleLine(raw?.estado).toUpperCase();
+    const saibaMaisUrl = sanitizeSingleLine(raw?.saibaMaisUrl);
     const latitude = Number(raw?.latitude);
     const longitude = Number(raw?.longitude);
 
@@ -109,6 +110,12 @@ export function validateCulturalPinPayload(raw) {
         errors.push('UF inválida para o ponto selecionado.');
     }
 
+    if (countCodepoints(saibaMaisUrl) > 255) {
+        errors.push('O link Saiba Mais deve ter no máximo 255 caracteres.');
+    } else if (saibaMaisUrl !== '' && !isSafeExternalUrl(saibaMaisUrl)) {
+        errors.push('Informe um link Saiba Mais válido, iniciado por http:// ou https://.');
+    }
+
     if (!isValidCoordinateInBrazil(latitude, longitude)) {
         errors.push('Coordenadas fora da área territorial do Brasil.');
     }
@@ -122,6 +129,7 @@ export function validateCulturalPinPayload(raw) {
             categoria,
             cidade,
             estado,
+            saibaMaisUrl,
             latitude: Number(latitude.toFixed(6)),
             longitude: Number(longitude.toFixed(6)),
         },
@@ -226,4 +234,23 @@ export function isSafeMediaUrl(value) {
         trimmed.startsWith('https://') ||
         trimmed.startsWith('http://')
     );
+}
+
+/**
+ * Permite links externos somente com protocolo HTTP(S) e host válido.
+ */
+export function isSafeExternalUrl(value) {
+    if (typeof value !== 'string' || value.trim() === '') {
+        return false;
+    }
+
+    try {
+        const parsed = new URL(value.trim());
+        return (
+            (parsed.protocol === 'https:' || parsed.protocol === 'http:') &&
+            parsed.hostname !== ''
+        );
+    } catch {
+        return false;
+    }
 }

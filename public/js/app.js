@@ -3,11 +3,11 @@ import {
   CULTURAL_CATEGORIES,
   MAP_CONFIG,
 } from "./config/mapConstants.js?v=2";
-import { buildCreatePinPopupElement } from "./components/popupTemplates.js?v=2";
-import { CulturalMapController } from "./map/culturalMap.js?v=2";
-import { PinApiService } from "./services/pinApiService.js?v=2";
+import { buildCreatePinPopupElement } from "./components/popupTemplates.js?v=3";
+import { CulturalMapController } from "./map/culturalMap.js?v=3";
+import { PinApiService } from "./services/pinApiService.js?v=3";
 import { loadBrazilGeographies } from "./services/ibgeService.js?v=2";
-import { createSafeElement } from "./utils/sanitize.js?v=2";
+import { createSafeElement } from "./utils/sanitize.js?v=3";
 
 function readAppConfigFromDom() {
   const configScript = document.getElementById("app-config-data");

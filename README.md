@@ -17,7 +17,7 @@ Aplicação web GIS em tempo real para mapear manifestações culturais em todos
 
 O projeto utiliza a conexão já configurada em `config/database.php` (`App\Models\Database`):
 
-1. A tabela `pins_culturais` é criada automaticamente na primeira requisição caso ainda não exista no banco `exploradorcultural` (ou pode ser importada manualmente via [`database/pins_culturais.sql`](./database/pins_culturais.sql)).
+1. As tabelas `pins_culturais` e `midia` são criadas automaticamente na primeira requisição caso ainda não existam no banco `exploradorcultural` (ou podem ser importadas manualmente via [`database/pins_culturais.sql`](./database/pins_culturais.sql)). Links externos de "Saiba Mais" são salvos em `midia.url` e vinculados ao pin.
 2. Endpoints REST internos:
    - `GET /pins` (suporta `?afterId=<id>` para sincronização incremental a cada 4s)
    - `POST /pins` (protegido por token CSRF `X-CSRF-Token`, *prepared statements* PDO e validação estrita de tamanho, categoria permitida e coordenadas no Brasil)

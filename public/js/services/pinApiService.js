@@ -1,7 +1,7 @@
 import {
     validateCulturalPinImage,
     validateCulturalPinPayload,
-} from '../utils/sanitize.js?v=2';
+} from '../utils/sanitize.js?v=3';
 
 const SYNC_INTERVAL_MS = 4000;
 
@@ -62,6 +62,7 @@ export class PinApiService {
                 latitude: Number(raw?.latitude),
                 longitude: Number(raw?.longitude),
                 imagemUrl: raw?.imagemUrl ? String(raw.imagemUrl) : null,
+                saibaMaisUrl: raw?.saibaMaisUrl ? String(raw.saibaMaisUrl) : null,
                 usuarioId,
                 criadoEm: raw?.criadoEm ?? null,
                 likesCount: Number.isFinite(Number(raw?.likesCount)) ? Number(raw.likesCount) : 0,

@@ -7,10 +7,11 @@ import {
     countCodepoints,
     createSafeElement,
     formatDatePtBr,
+    isSafeExternalUrl,
     isSafeMediaUrl,
     validateCulturalPinImage,
     validateCulturalPinPayload,
-} from '../utils/sanitize.js?v=2';
+} from '../utils/sanitize.js?v=3';
 
 /**
  * Constrói o formulário interativo de criação de Pin Cultural utilizando exclusivamente nós DOM
@@ -141,7 +142,27 @@ export function buildCreatePinPopupElement({
     descGroup.appendChild(descTextarea);
     form.appendChild(descGroup);
 
-    // Campo 4: Foto / Mídia (opcional)
+    const moreGroup = createSafeElement('div', { className: 'cultural-popup__field' });
+    const moreLabel = createSafeElement('label', {
+        text: 'Saiba Mais (opcional)',
+        attrs: { for: 'pin-saiba-mais-input' },
+    });
+    const moreInput = createSafeElement('input', {
+        className: 'cultural-popup__input',
+        attrs: {
+            id: 'pin-saiba-mais-input',
+            name: 'saibaMaisUrl',
+            type: 'url',
+            maxlength: '255',
+            placeholder: 'https://exemplo.com/saiba-mais',
+            autocomplete: 'url',
+        },
+    });
+    moreGroup.appendChild(moreLabel);
+    moreGroup.appendChild(moreInput);
+    form.appendChild(moreGroup);
+
+    // Campo 5: Foto / Mídia (opcional)
     const photoGroup = createSafeElement('div', { className: 'cultural-popup__field' });
     const photoLabelRow = createSafeElement('div', { className: 'cultural-popup__label-row' });
     const photoLabel = createSafeElement('label', {
@@ -290,6 +311,7 @@ export function buildCreatePinPopupElement({
             categoria: catSelect.value,
             cidade,
             estado,
+            saibaMaisUrl: moreInput.value,
             latitude: latlng.lat,
             longitude: latlng.lng,
         };
@@ -402,6 +424,20 @@ export function buildPinDetailPopupElement(
         text: pin.descricao,
     });
     container.appendChild(body);
+
+    if (isSafeExternalUrl(pin.saibaMaisUrl)) {
+        const moreLink = createSafeElement('a', {
+            className: 'btn btn-sm btn-outline-primary mt-2',
+            attrs: {
+                href: pin.saibaMaisUrl,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+            },
+        });
+        moreLink.appendChild(createSafeElement('i', { className: 'fas fa-arrow-up-right-from-square me-1' }));
+        moreLink.appendChild(document.createTextNode('Saiba Mais'));
+        container.appendChild(moreLink);
+    }
 
     const footer = createSafeElement('div', { className: 'cultural-popup__footer' });
     footer.appendChild(createSafeElement('i', { className: 'far fa-clock me-1' }));
